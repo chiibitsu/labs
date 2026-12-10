@@ -1087,17 +1087,6 @@ Audit the change above. Rules:
   statement (section 2) — call out anything it did that the spec doesn't cover.
 - End with a verdict: **SHIP / SHIP AFTER FIXES / DO NOT SHIP**, one sentence why.
 - Output as a numbered checklist. Number findings; the builder must answer each one.
-
----
-
-## Findings & resolutions (filled after the audit)
-
-| # | Severity | Finding (one line) | Resolution: FIXED (description + commit) / DISPUTED (reason) / DEFERRED (ticket) |
-|---|---|---|---|
-
-**Founder verdict on disputes:** …
-- Output as a numbered checklist. Number findings; the builder must answer each one.
-
 ---
 
 ## Findings & resolutions
