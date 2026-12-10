@@ -37,7 +37,7 @@ When a task is done, record it (skip silently if `$LEDGER_TOKEN` is empty):
 curl -s -X POST "https://wguhmblrcfcvbheusizt.supabase.co/rest/v1/rpc/ledger_ingest" \
   -H "apikey: sb_publishable_Y_jI74qFxdAlZb4elby75A_7QlUky9a" \
   -H "Content-Type: application/json" \
-  -d "{\"p_token\":\"$LEDGER_TOKEN\",\"p_entry\":{\"source\":\"codex\",\"title\":\"...\",\"work_type\":\"dev\",
+  -d "{\"p_token\":\"$LEDGER_TOKEN\",\"p_entry\":{\"source\":\"codex\",\"title\":\"...\",\"work_type\":\"<who you'd hire: admin, writing, research, dev, design, strategy, qa, paralegal, database, security or ai>\",
        \"ai_minutes\":<your working minutes>,\"human_minutes\":<honest human-equivalent minutes>,
        \"human_low\":<low>,\"human_high\":<high>,\"estimate_basis\":\"<files/lines/tests counted>\",
        \"tokens_input\":<input tokens used, if known>,\"tokens_output\":<output tokens, if known>,

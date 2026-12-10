@@ -3,15 +3,16 @@
 -- What this changes:
 --   1. New table public.ledger_rates: one row per type of work (work_type, label, market,
 --      rate_php per hour, source_url, source_note, data_as_of), seeded with the 11 rates
---      Chii approved on 2026-12-10. Owners can read it; nobody can change it through the
---      API. Rates are updated in the SQL editor (see "Update a rate" below), no code change.
+--      Chii approved on 2026-12-10. Owners can read it; signed-in and anonymous API callers
+--      cannot change it (the service key still can, as for every table). Rates are updated in the SQL editor (see "Update a rate" below), no code change.
 --   2. public.ledger_sessions gets two nullable columns:
 --        work_type      the type of work (must be a ledger_rates row, or empty)
 --        hire_rate_php  the rate the entry was valued at, copied when its type is set
 --   3. A trigger on ledger_sessions keeps hire_rate_php a snapshot: it is copied from
 --      ledger_rates when work_type is first set or changed, and otherwise never moves,
 --      so a later rate update does not rewrite history. This covers every way a type
---      gets set: the API (ledger_record), the page, and the SQL editor backfill.
+--      can be set: ledger_record, an owner writing through the API, and the SQL editor
+--      backfill. (The page has no type field yet; types come from the logging tools.)
 --   4. public.ledger_record (behind ledger_ingest and ledger_add) also reads
 --      p_entry->>'work_type'. A known type is stored; an unknown or missing one is
 --      treated as not sent (null on a new entry, the old type kept on a re-send),
@@ -225,12 +226,10 @@ declare
   v_id uuid; v_row record; v_dev numeric; v_qa numeric;
   v_ext text := 'hire-cost-selfcheck-' || md5(clock_timestamp()::text);
 begin
-  -- the 11 approved rates are there, with their approved ₱/hour
+  -- the 11 approved types are there (their rates may have been updated since a first run)
   if (select count(*) from public.ledger_rates r
-      join (values ('admin',100),('writing',86),('research',195),('dev',250),('design',124),('strategy',315),
-                   ('qa',111),('paralegal',143),('database',1677),('security',2137),('ai',2514)) v(t, p)
-        on r.work_type = v.t and r.rate_php = v.p) <> 11 then
-    raise exception 'self-check: the 11 approved rates are not all in ledger_rates';
+      where r.work_type in ('admin','writing','research','dev','design','strategy','qa','paralegal','database','security','ai')) <> 11 then
+    raise exception 'self-check: the 11 approved types are not all in ledger_rates';
   end if;
 
   -- access: RLS on, owners read only, anon nothing, the API can't write rates

@@ -8,9 +8,21 @@
 -- table with any rate updated since. Nothing else changes: no other column, row, policy,
 -- grant or function.
 --
--- Apply: one transaction. Safe to run twice.
+-- Before: put the page back to its version without the hire cost (revert the PR's
+-- ledger/index.html) and deploy it; the new page reads the columns and table this drops.
+--
+-- Apply: one transaction. Safe to run twice. It refuses if ledger_record is neither this
+-- migration's body nor the original, so a later change to it is never silently undone.
 
 begin;
+
+do $$
+declare m text := (select md5(prosrc) from pg_proc where oid = 'public.ledger_record(jsonb)'::regprocedure);
+begin
+  if m is distinct from 'f990880f767ed7950897332325cfacda' and m is distinct from '1593818f22dff67fe97d074a7506840b' then
+    raise exception 'ledger_record has changed since the hire-cost migration (md5 %); stop and re-read it', m;
+  end if;
+end $$;
 
 create or replace function public.ledger_record(p_entry jsonb)
  returns uuid

@@ -62,7 +62,8 @@ the line to retry; it never invents numbers.
 - **Would have cost to hire:** saved hours × the hourly rate for the entry's type of
   work (`work_type`), shown in pesos next to the AI cost (converted at USD 1 = ₱64.20).
   Rates are the lowest credible ones, in the `ledger_rates` table; the page's "rates"
-  link shows them and their sources. Entries without a type or an estimate aren't counted.
+  link shows them and their sources. Entries without a type or an estimate aren't counted; one where your
+  time exceeded the estimate counts as ₱0, never negative.
 - **Cost & tokens:** Claude Code writes a running cost total and per-model token
   counts into every transcript; the hook records them as reported (`cost_basis =
   reported`). That's the API-equivalent cost: on a subscription it isn't your bill,

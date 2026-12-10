@@ -185,6 +185,15 @@ if q -d hc_moved -f "$hc" >/dev/null 2>&1; then echo "FAIL: migration ran over a
 q -d hc_moved -At -c "select to_regclass('public.ledger_rates') is null" | grep -qx t || { echo "FAIL: a refused apply left something behind"; exit 1; }
 echo "ok   migration refuses a ledger_record changed since it was written, and keeps nothing"
 
+qw -d hc_new -c "update public.ledger_rates set rate_php = 120 where work_type = 'admin'"
+qw -d hc_new -f "$hc"
+q -d hc_new -At -c "select rate_php from public.ledger_rates where work_type = 'admin'" | grep -qx 120.00 || { echo "FAIL: a re-run overwrote an updated rate"; exit 1; }
+echo "ok   a re-run after a rate update passes and keeps the updated rate"
+q -c "create database hc_undo_moved"
+q -d hc_undo_moved -f "$here/standin_schema.sql"; q -d hc_undo_moved -f "$here/standin_hire_cost.sql"; qw -d hc_undo_moved -f "$hc"
+q -d hc_undo_moved -c "create or replace function public.ledger_record(p_entry jsonb) returns uuid language plpgsql security definer set search_path to '' as \$\$ begin return null; end \$\$"
+if q -d hc_undo_moved -f "$hcu" >/dev/null 2>&1; then echo "FAIL: undo ran over a changed ledger_record"; exit 1; fi
+echo "ok   undo refuses a ledger_record changed since the migration"
 qw -d hc_new -f "$hcu"; qw -d hc_new -f "$hcu"
 q -d hc_new -At -c "select to_regclass('public.ledger_rates') is null
   and not exists (select 1 from information_schema.columns where table_name = 'ledger_sessions' and column_name in ('work_type','hire_rate_php'))

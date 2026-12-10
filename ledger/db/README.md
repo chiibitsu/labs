@@ -61,7 +61,7 @@ trigger copies the rate when a type is first set or changed, so a later rate cha
 rewrites an older entry. Owners can read the rates; changing one is an SQL editor job:
 `update public.ledger_rates set rate_php = ... , source_url = '...', source_note = '...', data_as_of = '...' where work_type = '...';`
 The migration refuses to run if `ledger_record` has changed since it was written.
-Undo: `migrations/20261210_ledger_hire_cost.undo.sql`.
+Undo: put the old page back first, then run `migrations/20261210_ledger_hire_cost.undo.sql`.
 
 **Order:** apply the migration before the page change goes live: the page reads the new
 columns and table, and fails to load without them.
