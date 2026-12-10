@@ -53,9 +53,33 @@ Supabase → `chiibitsu-labs` → SQL Editor:
 
 Neither line works through the API, only in the SQL editor.
 
+## Hire cost (`20261210_ledger_hire_cost.sql`)
+
+Adds `ledger_rates` (one hourly rate per type of work, with its source) and two columns on
+`ledger_sessions`: `work_type` and `hire_rate_php`, the rate the entry was valued at. A
+trigger copies the rate when a type is first set or changed, so a later rate change never
+rewrites an older entry. Owners can read the rates; changing one is an SQL editor job:
+`update public.ledger_rates set rate_php = ... , source_url = '...', source_note = '...', data_as_of = '...' where work_type = '...';`
+The migration refuses to run if `ledger_record` has changed since it was written.
+Undo: put the old page back first, then run `migrations/20261210_ledger_hire_cost.undo.sql`.
+
+**Order:** apply the migration before the page change goes live: the page reads the new
+columns and table, and fails to load without them.
+
+## Plans (`20261210_ledger_plans.sql`)
+
+`ledger_plans` holds what was actually paid: one row per invoice or charge (tool, amount,
+`PHP` or `USD`, the period it pays for, a note; a one-off charge is a one-day period). The
+page's "AI cost: what I paid" spreads each row evenly over its period and counts the days shown.
+Owners can read it; rows go in through the SQL editor (examples in the migration's header).
+Apply it before the page change goes live. Undo: put the old page back, then
+`drop table if exists public.ledger_plans;`.
+
 ## Tests
 
 `bash ledger/db/test/run.sh` builds a throwaway local Postgres with a **stand-in**
 ledger (`test/standin_schema.sql`: the table and column names the ledger page and
 client already use; the column types are guesses), applies the migration twice and
-checks the door. It never touches the real ledger.
+checks the door, then applies the hire-cost migration, compares the old and new
+`ledger_record` on the same entries, and checks the rates, the snapshot and the undo. It never
+touches the real ledger.

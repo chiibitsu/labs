@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the read-door tests on a throwaway local Postgres. Never touches the real ledger.
+# Runs the read-door and hire-cost tests on a throwaway local Postgres. Never touches the real ledger.
 #   bash ledger/db/test/run.sh
 # Needs Postgres 13+ server binaries (initdb, pg_ctl). Set PGBIN if they aren't on PATH.
 set -euo pipefail
@@ -144,5 +144,101 @@ if q -d bad -f "$mig" >/dev/null 2>&1; then echo "FAIL: migration applied on a m
 q -d bad -At -c "select to_regclass('public.ledger_read_tokens') is null and to_regproc('public.ledger_read_numbers') is null" | grep -qx t \
   || { echo "FAIL: a failed apply left something behind"; exit 1; }
 echo "ok   apply refused and nothing was kept"
+
+echo "4. hire cost: migration applies twice, self-checks, and its behaviour holds"
+hc="$here/../migrations/20261210_ledger_hire_cost.sql"
+hcu="$here/../migrations/20261210_ledger_hire_cost.undo.sql"
+calls="select public.ledger_record(e::jsonb) from unnest(array[
+  '{\"source\":\"claude-code\",\"external_id\":\"d-1\",\"title\":\"a\",\"human_minutes\":90,\"you_minutes\":10,\"cost_usd\":1.5,\"cost_basis\":\"reported\",\"tokens_output\":5,\"started_at\":\"2026-12-01T00:00:00Z\",\"actions\":[\"x\",{\"kind\":\"note\",\"line\":\"y\"}]}',
+  '{\"source\":\"claude-code\",\"external_id\":\"d-1\",\"ended_at\":\"2026-12-01T01:00:00Z\",\"human_low\":60,\"actions\":[\"x\",\"z\"]}',
+  '{\"source\":\"chatgpt\",\"title_if_empty\":\"b\",\"cost_usd\":2,\"model_usage\":{\"m\":{\"inputTokens\":1}},\"started_at\":\"2026-12-02T00:00:00Z\"}',
+  '{\"source\":\"\",\"external_id\":\"d-3\",\"title\":\"c\",\"receipt_url\":\"https://e.x\",\"started_at\":\"2026-12-03T00:00:00Z\"}'
+]) e"
+dump="select string_agg(concat_ws('|', source, external_id, title, project, started_at, ended_at, ai_minutes, you_minutes, human_minutes, human_low, human_high, estimate_basis, receipt_url, cost_usd, cost_basis, tokens_input, tokens_cache_read, tokens_output, model_usage,
+  (select string_agg(kind || ':' || line, ',' order by line) from public.ledger_actions a where a.session_id = s.id)), E'\n' order by started_at, source)
+  from public.ledger_sessions s where title is null or title not like 'FREETEXT%'"
+for d in hc_old hc_new; do
+  q -c "create database $d"
+  q -d $d -f "$here/standin_schema.sql"
+  q -d $d -f "$here/standin_hire_cost.sql"
+done
+qw() { $as env PGOPTIONS="-c client_min_messages=warning" psql -h "$work" -U postgres -X -v ON_ERROR_STOP=1 -q "$@"; }
+qw -d hc_new -f "$hc"
+qw -d hc_new -f "$hc"
+q -d hc_new -At -c "select count(*) from public.ledger_rates" | grep -qx 11 || { echo "FAIL: rates not seeded"; exit 1; }
+q -d hc_new -At -c "select count(*) from public.ledger_sessions where work_type is not null or hire_rate_php is not null" | grep -qx 0 \
+  || { echo "FAIL: migration gave existing rows a type"; exit 1; }
+echo "ok   applies twice; 11 rates; existing rows untouched; self-check passed and left nothing behind"
+q -d hc_new -At -c "select md5(prosrc) from pg_proc where oid = 'public.ledger_record(jsonb)'::regprocedure" | grep -qx "$(grep -o "m is distinct from '[0-9a-f]\{32\}'" "$hc" | tail -1 | grep -o '[0-9a-f]\{32\}')" \
+  || { echo "FAIL: the migration's re-run md5 does not match its own ledger_record body"; exit 1; }
+echo "ok   the re-run guard's md5 is this migration's own ledger_record body"
+q -d hc_old -At -c "$calls" >/dev/null; q -d hc_new -At -c "$calls" >/dev/null
+[ "$(q -d hc_old -At -c "$dump")" = "$(q -d hc_new -At -c "$dump")" ] || { echo "FAIL: ledger_record behaves differently on an entry with no work_type"; diff <(q -d hc_old -At -c "$dump") <(q -d hc_new -At -c "$dump"); exit 1; }
+echo "ok   an entry with no work_type is stored exactly as before (old and new ledger_record compared)"
+q -d hc_new -f "$here/test_hire_cost.sql" 2>&1 | sed 's/^psql:[^ ]* NOTICE:  /  /; s/^NOTICE:  /  /' 
+
+q -c "create database hc_moved"
+q -d hc_moved -f "$here/standin_schema.sql"
+q -d hc_moved -f "$here/standin_hire_cost.sql"
+q -d hc_moved -c "create or replace function public.ledger_record(p_entry jsonb) returns uuid language plpgsql security definer set search_path to '' as \$\$ begin return null; end \$\$"
+if q -d hc_moved -f "$hc" >/dev/null 2>&1; then echo "FAIL: migration ran over a changed ledger_record"; exit 1; fi
+q -d hc_moved -At -c "select to_regclass('public.ledger_rates') is null" | grep -qx t || { echo "FAIL: a refused apply left something behind"; exit 1; }
+echo "ok   migration refuses a ledger_record changed since it was written, and keeps nothing"
+
+qw -d hc_new -c "update public.ledger_rates set rate_php = 120 where work_type = 'admin'"
+qw -d hc_new -f "$hc"
+q -d hc_new -At -c "select rate_php from public.ledger_rates where work_type = 'admin'" | grep -qx 120.00 || { echo "FAIL: a re-run overwrote an updated rate"; exit 1; }
+echo "ok   a re-run after a rate update passes and keeps the updated rate"
+q -c "create database hc_undo_moved"
+q -d hc_undo_moved -f "$here/standin_schema.sql"; q -d hc_undo_moved -f "$here/standin_hire_cost.sql"; qw -d hc_undo_moved -f "$hc"
+q -d hc_undo_moved -c "create or replace function public.ledger_record(p_entry jsonb) returns uuid language plpgsql security definer set search_path to '' as \$\$ begin return null; end \$\$"
+if q -d hc_undo_moved -f "$hcu" >/dev/null 2>&1; then echo "FAIL: undo ran over a changed ledger_record"; exit 1; fi
+echo "ok   undo refuses a ledger_record changed since the migration"
+qw -d hc_new -f "$hcu"; qw -d hc_new -f "$hcu"
+q -d hc_new -At -c "select to_regclass('public.ledger_rates') is null
+  and not exists (select 1 from information_schema.columns where table_name = 'ledger_sessions' and column_name in ('work_type','hire_rate_php'))
+  and to_regproc('public.ledger_sessions_snapshot_rate') is null" | grep -qx t || { echo "FAIL: undo left something"; exit 1; }
+qw -d hc_new -f "$hc"
+echo "ok   undo runs twice, restores ledger_record byte-for-byte (its own check), and the migration re-applies after it"
+
+echo "5. plans: migration applies twice, self-checks, and access holds"
+pl="$here/../migrations/20261210_ledger_plans.sql"
+q -c "create database pl"
+q -d pl -f "$here/standin_schema.sql"; q -d pl -f "$here/standin_hire_cost.sql"
+before="$(q -d pl -At -c "select md5(string_agg(t::text, ',' order by id)) from public.ledger_sessions t")"
+qw -d pl -f "$pl"; qw -d pl -f "$pl"
+q -d pl -At -c "select count(*) from public.ledger_plans" | grep -qx 0 || { echo "FAIL: plans self-check left a row"; exit 1; }
+[ "$before" = "$(q -d pl -At -c "select md5(string_agg(t::text, ',' order by id)) from public.ledger_sessions t")" ] || { echo "FAIL: plans migration changed sessions"; exit 1; }
+echo "ok   applies twice; no rows added; self-check left nothing; sessions untouched"
+q -d pl -c "insert into public.ledger_plans (tool, amount, currency, period_start, period_end) values ('claude', 100, 'USD', '2026-11-01', '2026-11-30')"
+qw -d pl -f "$pl"
+q -d pl -At -c "select count(*) from public.ledger_plans" | grep -qx 1 || { echo "FAIL: a re-run touched an existing plan row"; exit 1; }
+echo "ok   a re-run keeps existing plan rows"
+q -d pl -v ON_ERROR_STOP=1 <<'SQL' 2>&1 | sed 's/^psql:[^ ]* NOTICE:  /  /; s/^NOTICE:  /  /'
+set role authenticated;
+set request.jwt.claims = '{"email":"owner@example.com"}';
+do $$ begin
+  if (select count(*) from public.ledger_plans) <> 1 then raise exception 'FAIL: owner does not see the plan'; end if;
+  raise notice 'ok   an owner reads plans';
+  begin update public.ledger_plans set amount = 1; raise exception 'FAIL: owner updated a plan via the API';
+  exception when insufficient_privilege then raise notice 'ok   an owner cannot change a plan through the API'; end;
+  begin insert into public.ledger_plans (tool, amount, currency, period_start, period_end) values ('x',1,'USD',current_date,current_date); raise exception 'FAIL: owner added a plan via the API';
+  exception when insufficient_privilege then raise notice 'ok   an owner cannot add a plan through the API'; end;
+end $$;
+set request.jwt.claims = '{"email":"stranger@example.com"}';
+do $$ begin
+  if (select count(*) from public.ledger_plans) <> 0 then raise exception 'FAIL: a non-owner sees plans'; end if;
+  raise notice 'ok   a signed-in non-owner sees no plans';
+end $$;
+reset role;
+set role anon;
+do $$ begin
+  perform 1 from public.ledger_plans; raise exception 'FAIL: anon can read plans';
+exception when insufficient_privilege then raise notice 'ok   anon cannot read plans'; end $$;
+SQL
+q -d pl -c "drop table if exists public.ledger_plans;"
+q -d pl -At -c "select to_regclass('public.ledger_plans') is null" | grep -qx t || { echo "FAIL: undo left the table"; exit 1; }
+qw -d pl -f "$pl"
+echo "ok   the header's undo drops it, and the migration re-applies"
 
 echo "all passed"

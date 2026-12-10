@@ -22,6 +22,8 @@ analyst) doing *this same output* by hand, starting from the same brief.
 - Give a range (`human_low`, `human_high`) and a point estimate (`human_minutes`).
   Be honest, not generous: an inflated number makes the whole ledger worthless.
 
+Add `work_type`, who you'd hire for this output: `admin`, `writing`, `research`, `dev`, `design`, `strategy`, `qa`, `paralegal`, `database`, `security` or `ai` (`ledger/FORMAT.md`).
+
 ## 2. Write the log lines
 
 3–8 lines, plain words a tired person can read, one action each, past tense.
@@ -37,6 +39,7 @@ Run the command given in your session context under "Time Dividend ledger"
 python3 "<path from session context>/ledger.py" entry <<'JSON'
 {
   "title": "Human First page + PR",
+  "work_type": "dev",
   "human_minutes": 420, "human_low": 300, "human_high": 600,
   "estimate_basis": "1 new 560-line interactive page, day-cycle + dial logic, OG image script, 2 browser test passes",
   "actions": [

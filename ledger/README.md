@@ -59,14 +59,24 @@ the line to retry; it never invents numbers.
   it counted (`estimate_basis`). Mark estimates *too low / about right / too high* on
   the page each week; that calibration is what makes the data worth something.
 - **Saved** = human-equivalent − your time. Sessions without an estimate aren't counted.
+- **Would have cost to hire:** saved hours × the hourly rate for the entry's type of
+  work (`work_type`), shown in pesos next to the AI cost (converted at USD 1 = ₱64.20).
+  Rates are the lowest credible ones, in the `ledger_rates` table; the page's "rates"
+  link shows them and their sources. Entries without a type or an estimate aren't counted; one where your
+  time exceeded the estimate counts as ₱0, never negative.
+- **AI cost: what I paid:** the payments for each tool (`ledger_plans`: each invoice or
+  charge with the period it pays for), each spread evenly over its period, counting only the
+  days a view covers, in pesos. The standard per-use price sits under it in small text.
+  No plan rows yet: the page says "Plan fees not set".
 - **Cost & tokens:** Claude Code writes a running cost total and per-model token
   counts into every transcript; the hook records them as reported (`cost_basis =
   reported`). That's the API-equivalent cost: on a subscription it isn't your bill,
   but it's the honest number to set against a human's hours. Cloud transcripts
   carry no cost total, so there the client adds up each message's tokens and prices
   them from list prices (`cost_basis = estimate`; `partial` if a model has no listed
-  price). See [`FORMAT.md`](./FORMAT.md). The page shows cost
-  per day and week, and **cost per saved hour** overall. ChatGPT and Codex
+  price). See [`FORMAT.md`](./FORMAT.md). The page shows this
+  per-use price per entry, in small text under "what I paid" in the day and all-time
+  totals, and as **cost per saved hour** overall. ChatGPT and Codex
   don't report cost, so fill it in by hand if you want it (`manual`).
 
 ## Files
