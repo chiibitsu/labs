@@ -8,7 +8,7 @@
 -- every table). Rows are added in the SQL editor:
 --   insert into public.ledger_plans (tool, plan, monthly_fee, currency, starts_on, note)
 --   values ('claude', 'Max', 100, 'USD', '2026-11-01', '...');
---   A plan that stopped: update public.ledger_plans set ends_on = '2026-12-31' where id = ...;
+--   A plan that stopped: update public.ledger_plans set ends_on = '2026-12-31' where id = <its id>;
 --   A price change: end the old row the day before and add a new row from the change date.
 --
 -- Why: Chii, 2026-12-10, after the hire-cost totals came out: "show both." Per-use prices
@@ -38,6 +38,7 @@ alter table public.ledger_plans enable row level security;
 -- Supabase grants new tables to anon and authenticated; take that back, then allow
 -- owners to read only. Writes go through the SQL editor.
 revoke all on public.ledger_plans from anon, authenticated;
+revoke all on sequence public.ledger_plans_id_seq from anon, authenticated;
 grant select on public.ledger_plans to authenticated;
 drop policy if exists ledger_plans_owner_read on public.ledger_plans;
 create policy ledger_plans_owner_read on public.ledger_plans for select to authenticated
@@ -57,6 +58,10 @@ begin
   if has_table_privilege('authenticated', 'public.ledger_plans', 'insert,update,delete,truncate,references,trigger')
      or not has_table_privilege('authenticated', 'public.ledger_plans', 'select') then
     raise exception 'self-check: authenticated should have select only on ledger_plans';
+  end if;
+  if has_sequence_privilege('anon', 'public.ledger_plans_id_seq', 'usage,select,update')
+     or has_sequence_privilege('authenticated', 'public.ledger_plans_id_seq', 'usage,select,update') then
+    raise exception 'self-check: anon or authenticated has a privilege on the plans id sequence';
   end if;
   if (select count(*) from pg_policies where schemaname = 'public' and tablename = 'ledger_plans') <> 1 then
     raise exception 'self-check: ledger_plans should have exactly one policy';

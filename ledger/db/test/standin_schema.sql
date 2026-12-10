@@ -15,6 +15,7 @@ end $$;
 grant usage on schema public to anon, authenticated;
 alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
 alter default privileges in schema public grant all on functions to anon, authenticated;
+alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
 
 create table public.ledger_sessions (
   id                uuid primary key default gen_random_uuid(),

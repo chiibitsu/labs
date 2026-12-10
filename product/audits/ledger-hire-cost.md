@@ -1101,4 +1101,13 @@ Draft rounds: one fresh-context reviewer per lens, over the whole PR at 32e3454 
 | D4 | none blocking | Lens docs and claims at 32e3454: meets the bar; 7 observations | FIXED in 6b5b602: migration header no longer claims the page sets types; undo and `ledger/db/README.md` say to revert the page first; Codex snippet asks for a type instead of hard-coding `dev`. Not changed: README's "Chii applies each file" (both gated on her), AI-cost vs hire-total coverage (left-out note discloses), silent drop of unknown types (documented contract). |
 | C1 | none | Codex code review, round 1 at 6b5b602: "Didn't find any major issues", no findings | Nothing to resolve. |
 
+### Round 2: plan fees (Chii, 2026-12-10: "show both")
+
+Change: new `ledger_plans` table (migration `20261210_ledger_plans.sql`, owner read-only, no rows) and the page's "AI cost: what I paid" total (plan fees prorated by day over the days a view covers, per-use price in small text under it, "Plan fees not set" when empty; per entry keeps the per-use price; one popup line lists the plans). Diff: `git diff 9642901..<this round's head> -- ledger/` on PR #35 (section 4 above is round 1's reviewed diff). Draft review on the delta (96f9e8b), one fresh reviewer per lens:
+
+| # | Severity | Finding (one line) | Resolution |
+|---|---|---|---|
+| D5 | none blocking | Lens SQL/RLS on the delta: meets the bar; 4 observations | FIXED in this round's head: the new id sequence is revoked from anon and authenticated (Supabase grants new sequences by default; no API path reaches it, but nothing should hold it), with a self-check line and the stand-in's default sequence grants added so the test proves it; header update example shows `<its id>`; test runs the header's undo verbatim. Not changed: `monthly_fee` is `numeric(12,2)` (cents), a deliberate money type. |
+| D6 | none blocking | Lens page numbers and XSS on the delta (proration across 28–31-day months, inclusive end date, overlaps, USD/PHP, hostile plan strings, 390 px): meets the bar; 5 observations | FIXED: the all-time window now starts at the first entry's start, not its end (a session crossing midnight lost a day); the popup's text wraps long plan names. Not changed, raised to the CAIO: the older "AI cost" $ tile still shows the per-use price as a big number beside "what I paid" (removing an existing tile is Chii's call); all-time counts plan days from the first logged entry, not from a plan's start; dates follow the device's timezone, as the rest of the page does. |
+
 **Founder verdict on disputes:** none disputed.

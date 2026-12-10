@@ -236,7 +236,7 @@ do $$ begin
   perform 1 from public.ledger_plans; raise exception 'FAIL: anon can read plans';
 exception when insufficient_privilege then raise notice 'ok   anon cannot read plans'; end $$;
 SQL
-q -d pl -c "begin; drop table if exists public.ledger_plans; commit;"
+q -d pl -c "drop table if exists public.ledger_plans;"
 q -d pl -At -c "select to_regclass('public.ledger_plans') is null" | grep -qx t || { echo "FAIL: undo left the table"; exit 1; }
 qw -d pl -f "$pl"
 echo "ok   the header's undo drops it, and the migration re-applies"
