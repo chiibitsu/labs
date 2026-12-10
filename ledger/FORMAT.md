@@ -9,7 +9,7 @@ the tool did not report it. Never send 0 or a guess for "unknown".**
 | You want | Field | Notes |
 |---|---|---|
 | **when** | `started_at`, `ended_at` | ISO 8601, with timezone. `started_at` defaults to now. |
-| **tool** | `source` | Required. Short name: `claude-code`, `codex`, `local-model`. |
+| **tool** | `source` | Required. The database accepts `claude-code`, `claude-chat`, `cowork`, `chatgpt`, `codex`, `other`, and `grok` or `grok-<bot name>` (lowercase, e.g. `grok-caio`). Anything else is refused with HTTP 400; a new tool needs a migration first. |
 | **model** | `model` | One model name. The client turns it into `model_usage`. For several models, send `model_usage` yourself: `{"name": {"inputTokens": n, "cacheCreationInputTokens": n, "cacheReadInputTokens": n, "outputTokens": n}}`. |
 | **project** | `project` | By rule, not by judgment: `$LEDGER_PROJECT` if set, else the git repo name from `origin`, else the folder name. Left out = the client applies that rule. |
 | **tokens** | `tokens_input`, `tokens_cache_read`, `tokens_output` | `tokens_input` includes tokens written to cache. Whole numbers ≥ 0. |
