@@ -1110,4 +1110,14 @@ Change: new `ledger_plans` table (migration `20261210_ledger_plans.sql`, owner r
 | D5 | none blocking | Lens SQL/RLS on the delta: meets the bar; 4 observations | FIXED in this round's head: the new id sequence is revoked from anon and authenticated (Supabase grants new sequences by default; no API path reaches it, but nothing should hold it), with a self-check line and the stand-in's default sequence grants added so the test proves it; header update example shows `<its id>`; test runs the header's undo verbatim. Not changed: `monthly_fee` is `numeric(12,2)` (cents), a deliberate money type. |
 | D6 | none blocking | Lens page numbers and XSS on the delta (proration across 28–31-day months, inclusive end date, overlaps, USD/PHP, hostile plan strings, 390 px): meets the bar; 5 observations | FIXED: the all-time window now starts at the first entry's start, not its end (a session crossing midnight lost a day); the popup's text wraps long plan names. Not changed, raised to the CAIO: the older "AI cost" $ tile still shows the per-use price as a big number beside "what I paid" (removing an existing tile is Chii's call); all-time counts plan days from the first logged entry, not from a plan's start; dates follow the device's timezone, as the rest of the page does. |
 
+### Round 3: payments, not a monthly fee; old per-use tiles dropped (CAIO relaying Chii, 2026-12-10)
+
+Change: `ledger_plans` rows are payments (tool, note, amount > 0, PHP/USD, period_start, period_end; a one-off is a one-day period), each spread evenly over its own period and counted only for the days a view covers. The older per-use "AI cost" $ tiles are removed ("what I paid" is the big number; "don't bloat the page"). All-time starts at the first logged entry; local timezone kept (both CAIO rulings). Delta reviewed at b5b2516, page re-checked at 5ad8667:
+
+| # | Severity | Finding (one line) | Resolution |
+|---|---|---|---|
+| D7 | none blocking | Lens SQL/RLS on the delta: meets the bar; 4 observations | FIXED: header line wrap and column alignment. Not changed: a pre-existing older-shape table would make a re-run fail loudly (none was ever applied); the stand-in's service_role lacks BYPASSRLS so "the service key still can" is untested here (true on Supabase, same as ledger_rates); duplicate invoices are not detected (not in the spec). |
+| D8 | none blocking | Lens page numbers and XSS on the delta (16 proration cases × 7 timezones incl. DST, hostile tool/note, 390 px): meets the bar; 3 observations | FIXED: popup line no longer reads as one continuous period. Not changed: all-time with no entries counts only today (spec silent); local timezone (ruled fine). |
+| D9 | none blocking | Lens page, re-check of the tile removal and popup at 5ad8667: meets the bar; 2 observations | FIXED: `ledger/README.md` no longer claims a weekly cost on the page; the popup lists three or more tools as "a, b and c". |
+
 **Founder verdict on disputes:** none disputed.

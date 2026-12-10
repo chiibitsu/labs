@@ -74,8 +74,9 @@ the line to retry; it never invents numbers.
   but it's the honest number to set against a human's hours. Cloud transcripts
   carry no cost total, so there the client adds up each message's tokens and prices
   them from list prices (`cost_basis = estimate`; `partial` if a model has no listed
-  price). See [`FORMAT.md`](./FORMAT.md). The page shows cost
-  per day and week, and **cost per saved hour** overall. ChatGPT and Codex
+  price). See [`FORMAT.md`](./FORMAT.md). The page shows this
+  per-use price per entry, in small text under "what I paid" in the day and all-time
+  totals, and as **cost per saved hour** overall. ChatGPT and Codex
   don't report cost, so fill it in by hand if you want it (`manual`).
 
 ## Files
