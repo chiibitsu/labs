@@ -64,6 +64,9 @@ the line to retry; it never invents numbers.
   Rates are the lowest credible ones, in the `ledger_rates` table; the page's "rates"
   link shows them and their sources. Entries without a type or an estimate aren't counted; one where your
   time exceeded the estimate counts as ₱0, never negative.
+- **AI cost: what I paid:** the flat monthly plan fees (`ledger_plans`), prorated by day over
+  the days a view covers, in pesos. The standard per-use price sits under it in small text.
+  No plan rows yet: the page says "Plan fees not set".
 - **Cost & tokens:** Claude Code writes a running cost total and per-model token
   counts into every transcript; the hook records them as reported (`cost_basis =
   reported`). That's the API-equivalent cost: on a subscription it isn't your bill,

@@ -201,4 +201,44 @@ q -d hc_new -At -c "select to_regclass('public.ledger_rates') is null
 qw -d hc_new -f "$hc"
 echo "ok   undo runs twice, restores ledger_record byte-for-byte (its own check), and the migration re-applies after it"
 
+echo "5. plans: migration applies twice, self-checks, and access holds"
+pl="$here/../migrations/20261210_ledger_plans.sql"
+q -c "create database pl"
+q -d pl -f "$here/standin_schema.sql"; q -d pl -f "$here/standin_hire_cost.sql"
+before="$(q -d pl -At -c "select md5(string_agg(t::text, ',' order by id)) from public.ledger_sessions t")"
+qw -d pl -f "$pl"; qw -d pl -f "$pl"
+q -d pl -At -c "select count(*) from public.ledger_plans" | grep -qx 0 || { echo "FAIL: plans self-check left a row"; exit 1; }
+[ "$before" = "$(q -d pl -At -c "select md5(string_agg(t::text, ',' order by id)) from public.ledger_sessions t")" ] || { echo "FAIL: plans migration changed sessions"; exit 1; }
+echo "ok   applies twice; no rows added; self-check left nothing; sessions untouched"
+q -d pl -c "insert into public.ledger_plans (tool, plan, monthly_fee, currency, starts_on) values ('claude', 'Max', 100, 'USD', '2026-11-01')"
+qw -d pl -f "$pl"
+q -d pl -At -c "select count(*) from public.ledger_plans" | grep -qx 1 || { echo "FAIL: a re-run touched an existing plan row"; exit 1; }
+echo "ok   a re-run keeps existing plan rows"
+q -d pl -v ON_ERROR_STOP=1 <<'SQL' 2>&1 | sed 's/^psql:[^ ]* NOTICE:  /  /; s/^NOTICE:  /  /'
+set role authenticated;
+set request.jwt.claims = '{"email":"owner@example.com"}';
+do $$ begin
+  if (select count(*) from public.ledger_plans) <> 1 then raise exception 'FAIL: owner does not see the plan'; end if;
+  raise notice 'ok   an owner reads plans';
+  begin update public.ledger_plans set monthly_fee = 0; raise exception 'FAIL: owner updated a plan via the API';
+  exception when insufficient_privilege then raise notice 'ok   an owner cannot change a plan through the API'; end;
+  begin insert into public.ledger_plans (tool, plan, monthly_fee, currency, starts_on) values ('x','x',1,'USD',current_date); raise exception 'FAIL: owner added a plan via the API';
+  exception when insufficient_privilege then raise notice 'ok   an owner cannot add a plan through the API'; end;
+end $$;
+set request.jwt.claims = '{"email":"stranger@example.com"}';
+do $$ begin
+  if (select count(*) from public.ledger_plans) <> 0 then raise exception 'FAIL: a non-owner sees plans'; end if;
+  raise notice 'ok   a signed-in non-owner sees no plans';
+end $$;
+reset role;
+set role anon;
+do $$ begin
+  perform 1 from public.ledger_plans; raise exception 'FAIL: anon can read plans';
+exception when insufficient_privilege then raise notice 'ok   anon cannot read plans'; end $$;
+SQL
+q -d pl -c "begin; drop table if exists public.ledger_plans; commit;"
+q -d pl -At -c "select to_regclass('public.ledger_plans') is null" | grep -qx t || { echo "FAIL: undo left the table"; exit 1; }
+qw -d pl -f "$pl"
+echo "ok   the header's undo drops it, and the migration re-applies"
+
 echo "all passed"

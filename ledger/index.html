@@ -251,6 +251,7 @@
   <p class="hint">These are the <b>lowest</b> credible rates: what you'd pay to hire someone for this work, not what the work is worth to clients. Each entry keeps the rate it was valued at.</p>
   <div class="rates-scroll"><table><thead><tr><th>type of work</th><th>market</th><th>₱/hour</th><th>source</th><th>data date</th></tr></thead><tbody id="ratesBody"></tbody></table></div>
   <p class="hint" id="fxNote"></p>
+  <p class="hint" id="planNote"></p>
 </dialog>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
@@ -284,6 +285,16 @@ function hireTotals(rows) {
   const valued = rows.filter((r) => hire(r) !== null);
   return { hire: valued.reduce((a, r) => a + hire(r), 0), ai: rows.reduce((a, r) => a + (aiPhp(r) || 0), 0), left: rows.length - valued.length, any: valued.length > 0 };
 }
+// What she actually paid: each plan's monthly fee, prorated by day, over the days from..to (local dates, inclusive).
+function paid(from, to) {
+  if (!S.plans.length) return null;
+  let t = 0;
+  for (let d = startOfDay(from); d <= to; d = addDays(d, 1)) {
+    const k = dayKey(d), dim = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    for (const p of S.plans) if (p.starts_on <= k && (!p.ends_on || k <= p.ends_on)) t += (num(p.monthly_fee) || 0) * (p.currency === "USD" ? USD_PHP : 1) / dim;
+  }
+  return t;
+}
 const leftOut = (n) => n > 0 ? " · " + n + (n === 1 ? " entry" : " entries") + " without a type or estimate left out" : "";
 const tokens = (s) => (num(s.tokens_input) || 0) + (num(s.tokens_cache_read) || 0) + (num(s.tokens_output) || 0);
 let toastT = 0;
@@ -302,7 +313,7 @@ const endOf = (s) => new Date(s.ended_at || s.started_at || s.created_at);
 let day = startOfDay(new Date());
 
 /* ── state ── */
-let S = { sessions: [], keep: [], spent: [], tokens: [], all: null, rates: [] };
+let S = { sessions: [], keep: [], spent: [], tokens: [], all: null, rates: [], plans: [] };
 
 /* ── auth ── */
 async function boot() {
@@ -337,16 +348,17 @@ sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_IN" && $("app").hidden) b
 async function loadAll() {
   try {
     const since = addDays(weekStart(day), -35).toISOString();
-    const [ses, keep, spent, toks, all, rates] = await Promise.all([
+    const [ses, keep, spent, toks, all, rates, plans] = await Promise.all([
       sb.from("ledger_sessions").select("*, ledger_actions(id, at, kind, line)").gte("started_at", since).order("started_at", { ascending: false }),
       sb.from("ledger_keep").select("*").order("sort").order("created_at"),
       sb.from("ledger_spent").select("*").gte("day", dayKey(addDays(weekStart(day), -35))),
       sb.from("ledger_tokens").select("id, label, revoked, last_used_at, created_at").order("created_at", { ascending: false }),
-      sb.from("ledger_sessions").select("human_minutes, you_minutes, ai_minutes, saved_minutes, calibration, cost_usd, tokens_input, tokens_cache_read, tokens_output, hire_rate_php"),
+      sb.from("ledger_sessions").select("human_minutes, you_minutes, ai_minutes, saved_minutes, calibration, cost_usd, tokens_input, tokens_cache_read, tokens_output, hire_rate_php, started_at, ended_at, created_at"),
       sb.from("ledger_rates").select("*").order("rate_php"),
+      sb.from("ledger_plans").select("*").order("starts_on"),
     ]);
-    for (const r of [ses, keep, spent, toks, all, rates]) if (r.error) throw r.error;
-    S = { sessions: ses.data, keep: keep.data, spent: spent.data, tokens: toks.data, all: all.data, rates: rates.data };
+    for (const r of [ses, keep, spent, toks, all, rates, plans]) if (r.error) throw r.error;
+    S = { sessions: ses.data, keep: keep.data, spent: spent.data, tokens: toks.data, all: all.data, rates: rates.data, plans: plans.data };
     render();
   } catch (e) { fail(e); }
 }
@@ -371,7 +383,7 @@ function render() {
     ["", "human-equivalent", fmt(sum(estimated, "human_minutes")), "what it would have taken by hand"],
     ["", "AI time", fmt(sum(daySes, "ai_minutes")), "working, start to finish"],
     ["", "AI cost", usd(sum(daySes, "cost_usd")), tok(daySes.reduce((a, s) => a + tokens(s), 0)) + " tokens · this week " + usd(sum(weekSes, "cost_usd"))],
-    hireStat(daySes),
+    ...costStats(daySes, day, day),
   ].map((s) => '<div class="stat ' + s[0] + '"><span>' + s[1] + "</span><b>" + s[2] + "</b><small>" + esc(s[3]) + (s[4] ? ' <button class="btn link rates" data-rates="1">rates</button>' : "") + "</small></div>").join("");
 
   const nudges = [];
@@ -386,9 +398,12 @@ function render() {
   renderTokens();
 }
 
-function hireStat(rows) {
-  const t = hireTotals(rows);
-  return ["", "would have cost to hire", t.any ? php(t.hire) : "—", "AI cost " + php(t.ai) + leftOut(t.left), true];
+function costStats(rows, from, to) {
+  const t = hireTotals(rows), p = paid(from, to);
+  return [
+    ["", "would have cost to hire", t.any ? php(t.hire) : "—", leftOut(t.left).replace(/^ · /, ""), true],
+    ["", "AI cost: what I paid", p === null ? "Plan fees not set" : php(p), "Standard per-use price: " + php(t.ai)],
+  ];
 }
 
 function renderDividend(ws, we, weekSaved) {
@@ -424,7 +439,7 @@ function renderLog(daySes) {
       (s.project ? '<span class="src" style="color:var(--soft)">' + esc(s.project) + "</span>" : "") + "</div>" +
       '<div class="figs">' + saved + "you " + fmt(s.you_minutes) + " · human-equivalent " + fmt(s.human_minutes) + range + " · AI " + fmt(s.ai_minutes) +
       (num(s.cost_usd) !== null || tokens(s) ? " · cost " + usd(s.cost_usd) + (s.cost_basis === "reported" ? "" : s.cost_basis ? " (" + esc(s.cost_basis) + ")" : "") + " · " + tok(tokens(s)) + " tokens" : "") + "</div>" +
-      '<div class="figs">would have cost to hire <b>' + php(hire(s)) + '</b> <button class="btn link rates" data-rates="1">rates</button> · AI cost ' + php(aiPhp(s)) + "</div>" +
+      '<div class="figs">would have cost to hire <b>' + php(hire(s)) + '</b> <button class="btn link rates" data-rates="1">rates</button> · per-use price ' + php(aiPhp(s)) + "</div>" +
       (s.estimate_basis ? '<p class="basis">' + esc(s.estimate_basis) + "</p>" : "") +
       (lines.length ? '<ul class="lines">' + lines.map((l) =>
         '<li data-aid="' + l.id + '"><span class="k ' + esc(l.kind) + '">' + esc(l.kind.replace("_", " ")) + '</span><span class="t">' + esc(l.line) +
@@ -473,7 +488,7 @@ function renderAll() {
     ["", "leverage", mult ? mult.toFixed(1) + "×" : "—", "human-equivalent ÷ your time"],
     ["", "AI cost", usd(sum(rows, "cost_usd")), tok(rows.reduce((a, r) => a + tokens(r), 0)) + " tokens, all sessions"],
     ["", "cost per saved hour", perHour !== null ? usd(perHour) : "—", "API-equivalent $ ÷ hours saved"],
-    hireStat(rows),
+    ...costStats(rows, rows.length ? new Date(Math.min(...rows.map((r) => endOf(r).getTime()))) : new Date(), new Date()),
   ].map((s) => '<div class="stat ' + s[0] + '"><span>' + s[1] + "</span><b>" + s[2] + "</b><small>" + esc(s[3]) + (s[4] ? ' <button class="btn link rates" data-rates="1">rates</button>' : "") + "</small></div>").join("");
   const c = { too_low: 0, about_right: 0, too_high: 0 };
   rows.forEach((r) => { if (r.calibration) c[r.calibration]++; });
@@ -603,6 +618,10 @@ function openRates() {
       (r.source_note ? "<small>" + esc(r.source_note) + "</small>" : "") + "</td><td>" + esc(r.data_as_of || "not read") + "</td></tr>";
   }).join("") || '<tr><td colspan="5" class="empty">No rates yet.</td></tr>';
   $("fxNote").textContent = "AI cost is shown in pesos at USD 1 = ₱" + USD_PHP.toFixed(2) + " (BSP reference rate, 9 Dec 2026, as republished by taxcalculator.com.ph). US rates were converted at the same rate.";
+  $("planNote").textContent = S.plans.length
+    ? "AI cost: what I paid = your monthly plan fees, prorated by day over the days shown (USD at the same rate). Plans: " +
+      S.plans.map((p) => p.tool + " " + p.plan + " " + (p.currency === "USD" ? "$" : "₱") + Number(p.monthly_fee).toLocaleString("en-PH") + "/month from " + p.starts_on + (p.ends_on ? " to " + p.ends_on : "")).join("; ") + "."
+    : "AI cost: what I paid comes from your monthly plan fees, prorated by day. Plan fees not set yet.";
   $("ratesDlg").showModal();
 }
 $("ratesClose").addEventListener("click", () => $("ratesDlg").close());

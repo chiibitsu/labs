@@ -66,6 +66,14 @@ Undo: put the old page back first, then run `migrations/20261210_ledger_hire_cos
 **Order:** apply the migration before the page change goes live: the page reads the new
 columns and table, and fails to load without them.
 
+## Plans (`20261210_ledger_plans.sql`)
+
+`ledger_plans` holds the flat monthly plans actually paid (tool, plan, monthly fee, `PHP` or
+`USD`, start and end dates). The page's "AI cost: what I paid" is these fees prorated by day.
+Owners can read it; rows go in through the SQL editor (examples in the migration's header).
+Apply it before the page change goes live. Undo: put the old page back, then
+`drop table if exists public.ledger_plans;`.
+
 ## Tests
 
 `bash ledger/db/test/run.sh` builds a throwaway local Postgres with a **stand-in**
