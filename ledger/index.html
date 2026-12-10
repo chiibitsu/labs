@@ -286,13 +286,19 @@ function hireTotals(rows) {
   const valued = rows.filter((r) => hire(r) !== null);
   return { hire: valued.reduce((a, r) => a + hire(r), 0), ai: rows.reduce((a, r) => a + (aiPhp(r) || 0), 0), left: rows.length - valued.length, any: valued.length > 0 };
 }
-// What she actually paid: each plan's monthly fee, prorated by day, over the days from..to (local dates, inclusive).
+// What she actually paid: each payment spread evenly over the days of its period, counting only
+// the days from..to (local dates, inclusive) that the view covers.
+const ymd = (k) => { const [y, m, d] = k.split("-").map(Number); return new Date(y, m - 1, d); };
 function paid(from, to) {
   if (!S.plans.length) return null;
+  const a = dayKey(from), b = dayKey(to);
   let t = 0;
-  for (let d = startOfDay(from); d <= to; d = addDays(d, 1)) {
-    const k = dayKey(d), dim = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
-    for (const p of S.plans) if (p.starts_on <= k && (!p.ends_on || k <= p.ends_on)) t += (num(p.monthly_fee) || 0) * (p.currency === "USD" ? USD_PHP : 1) / dim;
+  for (const p of S.plans) {
+    const lo = p.period_start > a ? p.period_start : a, hi = p.period_end < b ? p.period_end : b;
+    if (lo > hi) continue;
+    const span = Math.round((ymd(p.period_end) - ymd(p.period_start)) / 864e5) + 1;
+    const days = Math.round((ymd(hi) - ymd(lo)) / 864e5) + 1;
+    t += (num(p.amount) || 0) * (p.currency === "USD" ? USD_PHP : 1) * days / span;
   }
   return t;
 }
@@ -356,7 +362,7 @@ async function loadAll() {
       sb.from("ledger_tokens").select("id, label, revoked, last_used_at, created_at").order("created_at", { ascending: false }),
       sb.from("ledger_sessions").select("human_minutes, you_minutes, ai_minutes, saved_minutes, calibration, cost_usd, tokens_input, tokens_cache_read, tokens_output, hire_rate_php, started_at, ended_at, created_at"),
       sb.from("ledger_rates").select("*").order("rate_php"),
-      sb.from("ledger_plans").select("*").order("starts_on"),
+      sb.from("ledger_plans").select("*").order("period_start"),
     ]);
     for (const r of [ses, keep, spent, toks, all, rates, plans]) if (r.error) throw r.error;
     S = { sessions: ses.data, keep: keep.data, spent: spent.data, tokens: toks.data, all: all.data, rates: rates.data, plans: plans.data };
@@ -620,9 +626,10 @@ function openRates() {
   }).join("") || '<tr><td colspan="5" class="empty">No rates yet.</td></tr>';
   $("fxNote").textContent = "AI cost is shown in pesos at USD 1 = ₱" + USD_PHP.toFixed(2) + " (BSP reference rate, 9 Dec 2026, as republished by taxcalculator.com.ph). US rates were converted at the same rate.";
   $("planNote").textContent = S.plans.length
-    ? "AI cost: what I paid = your monthly plan fees, prorated by day over the days shown (USD at the same rate). Plans: " +
-      S.plans.map((p) => p.tool + " " + p.plan + " " + (p.currency === "USD" ? "$" : "₱") + Number(p.monthly_fee).toLocaleString("en-PH") + "/month from " + p.starts_on + (p.ends_on ? " to " + p.ends_on : "")).join("; ") + "."
-    : "AI cost: what I paid comes from your monthly plan fees, prorated by day. Plan fees not set yet.";
+    ? "AI cost: what I paid = your " + S.plans.length + (S.plans.length === 1 ? " payment" : " payments") + " (" +
+      [...new Set(S.plans.map((p) => p.tool))].join(", ") + ", " + S.plans[0].period_start + " to " + S.plans.reduce((m, p) => p.period_end > m ? p.period_end : m, "") +
+      "), each spread evenly over the days it pays for, counting only the days shown (USD at the same rate)."
+    : "AI cost: what I paid comes from your payments for each tool, spread over the days each one covers. Plan fees not set yet.";
   $("ratesDlg").showModal();
 }
 $("ratesClose").addEventListener("click", () => $("ratesDlg").close());

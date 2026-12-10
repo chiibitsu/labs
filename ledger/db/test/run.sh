@@ -210,7 +210,7 @@ qw -d pl -f "$pl"; qw -d pl -f "$pl"
 q -d pl -At -c "select count(*) from public.ledger_plans" | grep -qx 0 || { echo "FAIL: plans self-check left a row"; exit 1; }
 [ "$before" = "$(q -d pl -At -c "select md5(string_agg(t::text, ',' order by id)) from public.ledger_sessions t")" ] || { echo "FAIL: plans migration changed sessions"; exit 1; }
 echo "ok   applies twice; no rows added; self-check left nothing; sessions untouched"
-q -d pl -c "insert into public.ledger_plans (tool, plan, monthly_fee, currency, starts_on) values ('claude', 'Max', 100, 'USD', '2026-11-01')"
+q -d pl -c "insert into public.ledger_plans (tool, amount, currency, period_start, period_end) values ('claude', 100, 'USD', '2026-11-01', '2026-11-30')"
 qw -d pl -f "$pl"
 q -d pl -At -c "select count(*) from public.ledger_plans" | grep -qx 1 || { echo "FAIL: a re-run touched an existing plan row"; exit 1; }
 echo "ok   a re-run keeps existing plan rows"
@@ -220,9 +220,9 @@ set request.jwt.claims = '{"email":"owner@example.com"}';
 do $$ begin
   if (select count(*) from public.ledger_plans) <> 1 then raise exception 'FAIL: owner does not see the plan'; end if;
   raise notice 'ok   an owner reads plans';
-  begin update public.ledger_plans set monthly_fee = 0; raise exception 'FAIL: owner updated a plan via the API';
+  begin update public.ledger_plans set amount = 1; raise exception 'FAIL: owner updated a plan via the API';
   exception when insufficient_privilege then raise notice 'ok   an owner cannot change a plan through the API'; end;
-  begin insert into public.ledger_plans (tool, plan, monthly_fee, currency, starts_on) values ('x','x',1,'USD',current_date); raise exception 'FAIL: owner added a plan via the API';
+  begin insert into public.ledger_plans (tool, amount, currency, period_start, period_end) values ('x',1,'USD',current_date,current_date); raise exception 'FAIL: owner added a plan via the API';
   exception when insufficient_privilege then raise notice 'ok   an owner cannot add a plan through the API'; end;
 end $$;
 set request.jwt.claims = '{"email":"stranger@example.com"}';

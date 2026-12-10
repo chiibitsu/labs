@@ -68,8 +68,9 @@ columns and table, and fails to load without them.
 
 ## Plans (`20261210_ledger_plans.sql`)
 
-`ledger_plans` holds the flat monthly plans actually paid (tool, plan, monthly fee, `PHP` or
-`USD`, start and end dates). The page's "AI cost: what I paid" is these fees prorated by day.
+`ledger_plans` holds what was actually paid: one row per invoice or charge (tool, amount,
+`PHP` or `USD`, the period it pays for, a note; a one-off charge is a one-day period). The
+page's "AI cost: what I paid" spreads each row evenly over its period and counts the days shown.
 Owners can read it; rows go in through the SQL editor (examples in the migration's header).
 Apply it before the page change goes live. Undo: put the old page back, then
 `drop table if exists public.ledger_plans;`.
