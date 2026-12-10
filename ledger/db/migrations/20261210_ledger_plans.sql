@@ -5,9 +5,8 @@
 -- pays for. The ledger page shows "AI cost: what I paid" by spreading each payment evenly
 -- over the days of its period and counting only the days a view covers, next to the
 -- standard per-use price it already shows. A one-off charge is a row whose period is a
--- single day. Owners can read it;
--- signed-in and anonymous API callers cannot change it (the service key still can, as for
--- every table). Rows are added in the SQL editor:
+-- single day. Owners can read it; signed-in and anonymous API callers cannot change it
+-- (the service key still can, as for every table). Rows are added in the SQL editor:
 --   insert into public.ledger_plans (tool, amount, currency, period_start, period_end, note)
 --   values ('claude', 100, 'USD', '2026-11-01', '2026-11-30', 'Max, invoice ...');
 --   A one-off charge: the same, with period_start = period_end = the day it was charged.
@@ -27,7 +26,7 @@
 begin;
 
 create table if not exists public.ledger_plans (
-  id          bigint generated always as identity primary key,
+  id           bigint generated always as identity primary key,
   tool         text not null check (tool ~ '^[a-z0-9]+(-[a-z0-9]+)*$' and char_length(tool) <= 40),
   amount       numeric(12, 2) not null check (amount > 0),
   currency     text not null check (currency in ('PHP', 'USD')),

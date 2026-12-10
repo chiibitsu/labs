@@ -624,9 +624,8 @@ function openRates() {
   }).join("") || '<tr><td colspan="5" class="empty">No rates yet.</td></tr>';
   $("fxNote").textContent = "AI cost is shown in pesos at USD 1 = ₱" + USD_PHP.toFixed(2) + " (BSP reference rate, 9 Dec 2026, as republished by taxcalculator.com.ph). US rates were converted at the same rate.";
   $("planNote").textContent = S.plans.length
-    ? "AI cost: what I paid = your " + S.plans.length + (S.plans.length === 1 ? " payment" : " payments") + " (" +
-      [...new Set(S.plans.map((p) => p.tool))].join(", ") + ", " + S.plans[0].period_start + " to " + S.plans.reduce((m, p) => p.period_end > m ? p.period_end : m, "") +
-      "), each spread evenly over the days it pays for, counting only the days shown (USD at the same rate)."
+    ? "AI cost: what I paid = your " + S.plans.length + (S.plans.length === 1 ? " payment" : " payments") + " for " +
+      [...new Set(S.plans.map((p) => p.tool))].join(" and ") + ", each spread evenly over the days it pays for, counting only the days shown (USD at the same rate)."
     : "AI cost: what I paid comes from your payments for each tool, spread over the days each one covers. Plan fees not set yet.";
   $("ratesDlg").showModal();
 }
