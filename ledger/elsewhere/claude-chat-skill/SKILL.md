@@ -30,6 +30,7 @@ Those are Chii's to do. Never do them; prepare around them and hand them back.
 - `you_minutes`: Chii's own time. Give your best guess from the conversation
   (each message of hers ≈ 2–5 minutes of reading and writing) and say it in one
   line so she can correct it ("I've put you at ~25 min, say if that's off").
+- `work_type`: who you'd hire for this output: `admin`, `writing`, `research`, `dev`, `design`, `strategy`, `qa`, `paralegal`, `database`, `security` or `ai`.
 - `ai_minutes`: rough time you spent working, if known; else omit.
 - `actions`: 3–8 plain past-tense lines, each `{ "kind": ..., "line": ... }` with
   kind `did`, `drafted`, `handled`, `handed_back` or `note`.
@@ -42,6 +43,7 @@ Run with the Supabase connector's SQL tool (dollar quotes avoid escaping problem
 select public.ledger_record($j${
   "source": "claude-chat",
   "title": "...",
+  "work_type": "writing",
   "human_minutes": 180, "human_low": 120, "human_high": 240,
   "estimate_basis": "...",
   "you_minutes": 25,

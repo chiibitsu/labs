@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the read-door tests on a throwaway local Postgres. Never touches the real ledger.
+# Runs the read-door and hire-cost tests on a throwaway local Postgres. Never touches the real ledger.
 #   bash ledger/db/test/run.sh
 # Needs Postgres 13+ server binaries (initdb, pg_ctl). Set PGBIN if they aren't on PATH.
 set -euo pipefail
@@ -144,5 +144,52 @@ if q -d bad -f "$mig" >/dev/null 2>&1; then echo "FAIL: migration applied on a m
 q -d bad -At -c "select to_regclass('public.ledger_read_tokens') is null and to_regproc('public.ledger_read_numbers') is null" | grep -qx t \
   || { echo "FAIL: a failed apply left something behind"; exit 1; }
 echo "ok   apply refused and nothing was kept"
+
+echo "4. hire cost: migration applies twice, self-checks, and its behaviour holds"
+hc="$here/../migrations/20261210_ledger_hire_cost.sql"
+hcu="$here/../migrations/20261210_ledger_hire_cost.undo.sql"
+calls="select public.ledger_record(e::jsonb) from unnest(array[
+  '{\"source\":\"claude-code\",\"external_id\":\"d-1\",\"title\":\"a\",\"human_minutes\":90,\"you_minutes\":10,\"cost_usd\":1.5,\"cost_basis\":\"reported\",\"tokens_output\":5,\"started_at\":\"2026-12-01T00:00:00Z\",\"actions\":[\"x\",{\"kind\":\"note\",\"line\":\"y\"}]}',
+  '{\"source\":\"claude-code\",\"external_id\":\"d-1\",\"ended_at\":\"2026-12-01T01:00:00Z\",\"human_low\":60,\"actions\":[\"x\",\"z\"]}',
+  '{\"source\":\"chatgpt\",\"title_if_empty\":\"b\",\"cost_usd\":2,\"model_usage\":{\"m\":{\"inputTokens\":1}},\"started_at\":\"2026-12-02T00:00:00Z\"}',
+  '{\"source\":\"\",\"external_id\":\"d-3\",\"title\":\"c\",\"receipt_url\":\"https://e.x\",\"started_at\":\"2026-12-03T00:00:00Z\"}'
+]) e"
+dump="select string_agg(concat_ws('|', source, external_id, title, project, started_at, ended_at, ai_minutes, you_minutes, human_minutes, human_low, human_high, estimate_basis, receipt_url, cost_usd, cost_basis, tokens_input, tokens_cache_read, tokens_output, model_usage,
+  (select string_agg(kind || ':' || line, ',' order by line) from public.ledger_actions a where a.session_id = s.id)), E'\n' order by started_at, source)
+  from public.ledger_sessions s where title is null or title not like 'FREETEXT%'"
+for d in hc_old hc_new; do
+  q -c "create database $d"
+  q -d $d -f "$here/standin_schema.sql"
+  q -d $d -f "$here/standin_hire_cost.sql"
+done
+qw() { $as env PGOPTIONS="-c client_min_messages=warning" psql -h "$work" -U postgres -X -v ON_ERROR_STOP=1 -q "$@"; }
+qw -d hc_new -f "$hc"
+qw -d hc_new -f "$hc"
+q -d hc_new -At -c "select count(*) from public.ledger_rates" | grep -qx 11 || { echo "FAIL: rates not seeded"; exit 1; }
+q -d hc_new -At -c "select count(*) from public.ledger_sessions where work_type is not null or hire_rate_php is not null" | grep -qx 0 \
+  || { echo "FAIL: migration gave existing rows a type"; exit 1; }
+echo "ok   applies twice; 11 rates; existing rows untouched; self-check passed and left nothing behind"
+q -d hc_new -At -c "select md5(prosrc) from pg_proc where oid = 'public.ledger_record(jsonb)'::regprocedure" | grep -qx "$(grep -o "m is distinct from '[0-9a-f]\{32\}'" "$hc" | tail -1 | grep -o '[0-9a-f]\{32\}')" \
+  || { echo "FAIL: the migration's re-run md5 does not match its own ledger_record body"; exit 1; }
+echo "ok   the re-run guard's md5 is this migration's own ledger_record body"
+q -d hc_old -At -c "$calls" >/dev/null; q -d hc_new -At -c "$calls" >/dev/null
+[ "$(q -d hc_old -At -c "$dump")" = "$(q -d hc_new -At -c "$dump")" ] || { echo "FAIL: ledger_record behaves differently on an entry with no work_type"; diff <(q -d hc_old -At -c "$dump") <(q -d hc_new -At -c "$dump"); exit 1; }
+echo "ok   an entry with no work_type is stored exactly as before (old and new ledger_record compared)"
+q -d hc_new -f "$here/test_hire_cost.sql" 2>&1 | sed 's/^psql:[^ ]* NOTICE:  /  /; s/^NOTICE:  /  /' 
+
+q -c "create database hc_moved"
+q -d hc_moved -f "$here/standin_schema.sql"
+q -d hc_moved -f "$here/standin_hire_cost.sql"
+q -d hc_moved -c "create or replace function public.ledger_record(p_entry jsonb) returns uuid language plpgsql security definer set search_path to '' as \$\$ begin return null; end \$\$"
+if q -d hc_moved -f "$hc" >/dev/null 2>&1; then echo "FAIL: migration ran over a changed ledger_record"; exit 1; fi
+q -d hc_moved -At -c "select to_regclass('public.ledger_rates') is null" | grep -qx t || { echo "FAIL: a refused apply left something behind"; exit 1; }
+echo "ok   migration refuses a ledger_record changed since it was written, and keeps nothing"
+
+qw -d hc_new -f "$hcu"; qw -d hc_new -f "$hcu"
+q -d hc_new -At -c "select to_regclass('public.ledger_rates') is null
+  and not exists (select 1 from information_schema.columns where table_name = 'ledger_sessions' and column_name in ('work_type','hire_rate_php'))
+  and to_regproc('public.ledger_sessions_snapshot_rate') is null" | grep -qx t || { echo "FAIL: undo left something"; exit 1; }
+qw -d hc_new -f "$hc"
+echo "ok   undo runs twice, restores ledger_record byte-for-byte (its own check), and the migration re-applies after it"
 
 echo "all passed"

@@ -15,13 +15,22 @@ the tool did not report it. Never send 0 or a guess for "unknown".**
 | **tokens** | `tokens_input`, `tokens_cache_read`, `tokens_output` | `tokens_input` includes tokens written to cache. Whole numbers ≥ 0. |
 | **AI minutes** | `ai_minutes` | Minutes the AI was working. Number ≥ 0. |
 | **cost** | `cost_usd` + `cost_basis` | Both or neither. `cost_basis`: `reported` (the tool said so), `estimate` (we priced the tokens from list prices), `partial` (only some models could be priced), `manual` (typed by hand). |
+| **type of work** | `work_type` | One of `admin`, `writing`, `research`, `dev`, `design`, `strategy`, `qa`, `paralegal`, `database`, `security`, `ai` (the `ledger_rates` table; meanings below). Pick the one a person you'd hire for this output would be. Values the database doesn't know are ignored, never an error: a new entry is left without a type, and a re-send keeps the type already stored. |
 | (optional) | `external_id`, `title`, `you_minutes`, `human_minutes`, … | Same as today; see `plugin/scripts/ledger.py`. |
+
+**Types of work** (`work_type`), and what the page values each saved hour at, are rows in
+`ledger_rates`; the page's "rates" link shows them with their sources. `admin` admin &
+assistant work · `writing` writing & editing · `research` research & analysis · `dev` web &
+software building · `design` design · `strategy` strategy & consulting · `qa` code review &
+testing · `paralegal` paralegal drafting · `database` database design · `security` security
+review · `ai` AI engineering. An entry keeps the rate it was valued at when its type was set;
+a later rate change applies only to entries typed after it.
 
 **Cost on a subscription is an API-price equivalent, not money spent.**
 The ledger page and the CSV should say so wherever cost is shown.
 
-The only new field is `model` (a client-side convenience). The database stores the
-model inside the existing `model_usage` column; no database change.
+`model` is a client-side convenience: the database stores the model inside the existing
+`model_usage` column.
 
 Send it with:
 

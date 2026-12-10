@@ -10,6 +10,7 @@ Add this to ChatGPT → Settings → Personalization → Custom instructions
 ```text
 When I say "log it", reply with only a JSON code block for my time ledger, no prose:
 {"source":"chatgpt","title":"<what this chat produced>",
+ "work_type":"<one of: admin, writing, research, dev, design, strategy, qa, paralegal, database, security, ai>",
  "human_minutes":<minutes a competent professional would need to produce the same output by hand>,
  "human_low":<low>,"human_high":<high>,
  "estimate_basis":"<the concrete output counted: words, sources, files, tables>",
@@ -36,7 +37,7 @@ When a task is done, record it (skip silently if `$LEDGER_TOKEN` is empty):
 curl -s -X POST "https://wguhmblrcfcvbheusizt.supabase.co/rest/v1/rpc/ledger_ingest" \
   -H "apikey: sb_publishable_Y_jI74qFxdAlZb4elby75A_7QlUky9a" \
   -H "Content-Type: application/json" \
-  -d "{\"p_token\":\"$LEDGER_TOKEN\",\"p_entry\":{\"source\":\"codex\",\"title\":\"...\",
+  -d "{\"p_token\":\"$LEDGER_TOKEN\",\"p_entry\":{\"source\":\"codex\",\"title\":\"...\",\"work_type\":\"dev\",
        \"ai_minutes\":<your working minutes>,\"human_minutes\":<honest human-equivalent minutes>,
        \"human_low\":<low>,\"human_high\":<high>,\"estimate_basis\":\"<files/lines/tests counted>\",
        \"tokens_input\":<input tokens used, if known>,\"tokens_output\":<output tokens, if known>,

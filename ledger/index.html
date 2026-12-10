@@ -101,6 +101,17 @@
   .edit input, .edit textarea { font-family: var(--serif); font-size: 1rem; text-transform: none; letter-spacing: 0; color: var(--ink); padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
   .edit .wide { grid-column: 1 / -1; }
   .empty { margin-top: 14px; color: var(--soft); font-style: italic; }
+  .figs .rates { padding: 0 2px; font-family: var(--mono); font-size: .66rem; text-decoration: underline; color: var(--soft); }
+  dialog.rates-dlg { margin: auto; max-width: min(720px, calc(100% - 32px)); width: 100%; background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: 16px; padding: 18px; }
+  dialog.rates-dlg::backdrop { background: rgba(0, 0, 0, .45); }
+  .rates-dlg h3 { font-weight: 400; font-size: 1.25rem; }
+  .rates-scroll { overflow-x: auto; margin-top: 10px; }
+  .rates-dlg table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+  .rates-dlg th, .rates-dlg td { text-align: left; vertical-align: top; padding: 6px 8px; border-top: 1px solid var(--line); }
+  .rates-dlg th { font-family: var(--mono); font-size: .6rem; letter-spacing: .1em; text-transform: uppercase; color: var(--soft); font-weight: 400; }
+  .rates-dlg td.n { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .rates-dlg td small { display: block; color: var(--soft); font-size: .78rem; }
+  .rates-dlg a { color: var(--ai); }
 
   /* keep */
   .keep-list { list-style: none; margin-top: 12px; }
@@ -235,6 +246,12 @@
   </main>
 </div>
 <div class="toast" id="toast" hidden role="status"></div>
+<dialog class="rates-dlg" id="ratesDlg" aria-labelledby="ratesTitle">
+  <div class="sess-head"><h3 id="ratesTitle">Hiring rates</h3><button class="btn small" id="ratesClose">Close</button></div>
+  <p class="hint">These are the <b>lowest</b> credible rates: what you'd pay to hire someone for this work, not what the work is worth to clients. Each entry keeps the rate it was valued at.</p>
+  <div class="rates-scroll"><table><thead><tr><th>type of work</th><th>market</th><th>₱/hour</th><th>source</th><th>data date</th></tr></thead><tbody id="ratesBody"></tbody></table></div>
+  <p class="hint" id="fxNote"></p>
+</dialog>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script>
@@ -258,6 +275,16 @@ function tok(n) {
   if (n === null || n === undefined || isNaN(n)) return "—";
   return n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? Math.round(n / 1e3) + "k" : String(n);
 }
+const USD_PHP = 64.2; // BSP reference rate, 9 Dec 2026, as republished by taxcalculator.com.ph
+const php = (v) => (v === null || v === undefined || isNaN(v)) ? "—" : "₱" + Math.round(Number(v)).toLocaleString("en-PH");
+// What an entry would have cost to hire: saved hours × the rate it was valued at. Null when it has no type or no estimate.
+const hire = (s) => (num(s.human_minutes) === null || num(s.hire_rate_php) === null) ? null : Math.max(0, num(s.saved_minutes) || 0) / 60 * num(s.hire_rate_php);
+const aiPhp = (s) => num(s.cost_usd) === null ? null : num(s.cost_usd) * USD_PHP;
+function hireTotals(rows) {
+  const valued = rows.filter((r) => hire(r) !== null);
+  return { hire: valued.reduce((a, r) => a + hire(r), 0), ai: rows.reduce((a, r) => a + (aiPhp(r) || 0), 0), left: rows.length - valued.length, any: valued.length > 0 };
+}
+const leftOut = (n) => n > 0 ? " · " + n + (n === 1 ? " entry" : " entries") + " without a type or estimate left out" : "";
 const tokens = (s) => (num(s.tokens_input) || 0) + (num(s.tokens_cache_read) || 0) + (num(s.tokens_output) || 0);
 let toastT = 0;
 function toast(msg) {
@@ -275,7 +302,7 @@ const endOf = (s) => new Date(s.ended_at || s.started_at || s.created_at);
 let day = startOfDay(new Date());
 
 /* ── state ── */
-let S = { sessions: [], keep: [], spent: [], tokens: [], all: null };
+let S = { sessions: [], keep: [], spent: [], tokens: [], all: null, rates: [] };
 
 /* ── auth ── */
 async function boot() {
@@ -310,15 +337,16 @@ sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_IN" && $("app").hidden) b
 async function loadAll() {
   try {
     const since = addDays(weekStart(day), -35).toISOString();
-    const [ses, keep, spent, toks, all] = await Promise.all([
+    const [ses, keep, spent, toks, all, rates] = await Promise.all([
       sb.from("ledger_sessions").select("*, ledger_actions(id, at, kind, line)").gte("started_at", since).order("started_at", { ascending: false }),
       sb.from("ledger_keep").select("*").order("sort").order("created_at"),
       sb.from("ledger_spent").select("*").gte("day", dayKey(addDays(weekStart(day), -35))),
       sb.from("ledger_tokens").select("id, label, revoked, last_used_at, created_at").order("created_at", { ascending: false }),
-      sb.from("ledger_sessions").select("human_minutes, you_minutes, ai_minutes, saved_minutes, calibration, cost_usd, tokens_input, tokens_cache_read, tokens_output"),
+      sb.from("ledger_sessions").select("human_minutes, you_minutes, ai_minutes, saved_minutes, calibration, cost_usd, tokens_input, tokens_cache_read, tokens_output, hire_rate_php"),
+      sb.from("ledger_rates").select("*").order("rate_php"),
     ]);
-    for (const r of [ses, keep, spent, toks, all]) if (r.error) throw r.error;
-    S = { sessions: ses.data, keep: keep.data, spent: spent.data, tokens: toks.data, all: all.data };
+    for (const r of [ses, keep, spent, toks, all, rates]) if (r.error) throw r.error;
+    S = { sessions: ses.data, keep: keep.data, spent: spent.data, tokens: toks.data, all: all.data, rates: rates.data };
     render();
   } catch (e) { fail(e); }
 }
@@ -343,7 +371,8 @@ function render() {
     ["", "human-equivalent", fmt(sum(estimated, "human_minutes")), "what it would have taken by hand"],
     ["", "AI time", fmt(sum(daySes, "ai_minutes")), "working, start to finish"],
     ["", "AI cost", usd(sum(daySes, "cost_usd")), tok(daySes.reduce((a, s) => a + tokens(s), 0)) + " tokens · this week " + usd(sum(weekSes, "cost_usd"))],
-  ].map((s) => '<div class="stat ' + s[0] + '"><span>' + s[1] + "</span><b>" + s[2] + "</b><small>" + s[3] + "</small></div>").join("");
+    hireStat(daySes),
+  ].map((s) => '<div class="stat ' + s[0] + '"><span>' + s[1] + "</span><b>" + s[2] + "</b><small>" + esc(s[3]) + (s[4] ? ' <button class="btn link rates" data-rates="1">rates</button>' : "") + "</small></div>").join("");
 
   const nudges = [];
   const missing = daySes.length - estimated.length;
@@ -355,6 +384,11 @@ function render() {
   renderKeep();
   renderAll();
   renderTokens();
+}
+
+function hireStat(rows) {
+  const t = hireTotals(rows);
+  return ["", "would have cost to hire", t.any ? php(t.hire) : "—", "AI cost " + php(t.ai) + leftOut(t.left), true];
 }
 
 function renderDividend(ws, we, weekSaved) {
@@ -390,6 +424,7 @@ function renderLog(daySes) {
       (s.project ? '<span class="src" style="color:var(--soft)">' + esc(s.project) + "</span>" : "") + "</div>" +
       '<div class="figs">' + saved + "you " + fmt(s.you_minutes) + " · human-equivalent " + fmt(s.human_minutes) + range + " · AI " + fmt(s.ai_minutes) +
       (num(s.cost_usd) !== null || tokens(s) ? " · cost " + usd(s.cost_usd) + (s.cost_basis === "reported" ? "" : s.cost_basis ? " (" + esc(s.cost_basis) + ")" : "") + " · " + tok(tokens(s)) + " tokens" : "") + "</div>" +
+      '<div class="figs">would have cost to hire <b>' + php(hire(s)) + '</b> <button class="btn link rates" data-rates="1">rates</button> · AI cost ' + php(aiPhp(s)) + "</div>" +
       (s.estimate_basis ? '<p class="basis">' + esc(s.estimate_basis) + "</p>" : "") +
       (lines.length ? '<ul class="lines">' + lines.map((l) =>
         '<li data-aid="' + l.id + '"><span class="k ' + esc(l.kind) + '">' + esc(l.kind.replace("_", " ")) + '</span><span class="t">' + esc(l.line) +
@@ -438,7 +473,8 @@ function renderAll() {
     ["", "leverage", mult ? mult.toFixed(1) + "×" : "—", "human-equivalent ÷ your time"],
     ["", "AI cost", usd(sum(rows, "cost_usd")), tok(rows.reduce((a, r) => a + tokens(r), 0)) + " tokens, all sessions"],
     ["", "cost per saved hour", perHour !== null ? usd(perHour) : "—", "API-equivalent $ ÷ hours saved"],
-  ].map((s) => '<div class="stat ' + s[0] + '"><span>' + s[1] + "</span><b>" + s[2] + "</b><small>" + s[3] + "</small></div>").join("");
+    hireStat(rows),
+  ].map((s) => '<div class="stat ' + s[0] + '"><span>' + s[1] + "</span><b>" + s[2] + "</b><small>" + esc(s[3]) + (s[4] ? ' <button class="btn link rates" data-rates="1">rates</button>' : "") + "</small></div>").join("");
   const c = { too_low: 0, about_right: 0, too_high: 0 };
   rows.forEach((r) => { if (r.calibration) c[r.calibration]++; });
   const n = c.too_low + c.about_right + c.too_high;
@@ -463,7 +499,9 @@ const pending = new Map();
 document.addEventListener("click", async (e) => {
   const b = e.target.closest("button"); if (!b) return;
   try {
-    if (b.dataset.cross) {
+    if (b.dataset.rates) {
+      openRates();
+    } else if (b.dataset.cross) {
       const id = b.dataset.cross, li = b.closest("li");
       if (pending.has(id)) { clearTimeout(pending.get(id)); pending.delete(id); li.classList.remove("gone"); b.textContent = "✕"; return; }
       li.classList.add("gone"); b.textContent = "undo";
@@ -555,6 +593,20 @@ $("pasteSave").addEventListener("click", async () => {
   if (error) return fail(error);
   $("pasteBox").value = ""; toast("Entry saved."); day = startOfDay(new Date()); await loadAll();
 });
+
+function openRates() {
+  $("ratesBody").innerHTML = S.rates.map((r) => {
+    const url = /^https:\/\//.test(r.source_url || "") ? r.source_url : null;
+    const host = url ? url.replace(/^https:\/\/(www\.)?/, "").split("/")[0] : "";
+    return "<tr><td>" + esc(r.label) + "</td><td>" + esc(r.market) + '</td><td class="n">' + php(r.rate_php) + "</td><td>" +
+      (url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + esc(host) + "</a>" : "—") +
+      (r.source_note ? "<small>" + esc(r.source_note) + "</small>" : "") + "</td><td>" + esc(r.data_as_of || "not read") + "</td></tr>";
+  }).join("") || '<tr><td colspan="5" class="empty">No rates yet.</td></tr>';
+  $("fxNote").textContent = "AI cost is shown in pesos at USD 1 = ₱" + USD_PHP.toFixed(2) + " (BSP reference rate, 9 Dec 2026, as republished by taxcalculator.com.ph). US rates were converted at the same rate.";
+  $("ratesDlg").showModal();
+}
+$("ratesClose").addEventListener("click", () => $("ratesDlg").close());
+$("ratesDlg").addEventListener("click", (e) => { if (e.target === $("ratesDlg")) $("ratesDlg").close(); });
 
 $("newToken").addEventListener("submit", async (e) => {
   e.preventDefault();

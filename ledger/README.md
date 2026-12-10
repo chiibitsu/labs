@@ -59,6 +59,10 @@ the line to retry; it never invents numbers.
   it counted (`estimate_basis`). Mark estimates *too low / about right / too high* on
   the page each week; that calibration is what makes the data worth something.
 - **Saved** = human-equivalent − your time. Sessions without an estimate aren't counted.
+- **Would have cost to hire:** saved hours × the hourly rate for the entry's type of
+  work (`work_type`), shown in pesos next to the AI cost (converted at USD 1 = ₱64.20).
+  Rates are the lowest credible ones, in the `ledger_rates` table; the page's "rates"
+  link shows them and their sources. Entries without a type or an estimate aren't counted.
 - **Cost & tokens:** Claude Code writes a running cost total and per-model token
   counts into every transcript; the hook records them as reported (`cost_basis =
   reported`). That's the API-equivalent cost: on a subscription it isn't your bill,

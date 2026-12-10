@@ -53,9 +53,24 @@ Supabase → `chiibitsu-labs` → SQL Editor:
 
 Neither line works through the API, only in the SQL editor.
 
+## Hire cost (`20261210_ledger_hire_cost.sql`)
+
+Adds `ledger_rates` (one hourly rate per type of work, with its source) and two columns on
+`ledger_sessions`: `work_type` and `hire_rate_php`, the rate the entry was valued at. A
+trigger copies the rate when a type is first set or changed, so a later rate change never
+rewrites an older entry. Owners can read the rates; changing one is an SQL editor job:
+`update public.ledger_rates set rate_php = ... , source_url = '...', source_note = '...', data_as_of = '...' where work_type = '...';`
+The migration refuses to run if `ledger_record` has changed since it was written.
+Undo: `migrations/20261210_ledger_hire_cost.undo.sql`.
+
+**Order:** apply the migration before the page change goes live: the page reads the new
+columns and table, and fails to load without them.
+
 ## Tests
 
 `bash ledger/db/test/run.sh` builds a throwaway local Postgres with a **stand-in**
 ledger (`test/standin_schema.sql`: the table and column names the ledger page and
 client already use; the column types are guesses), applies the migration twice and
-checks the door. It never touches the real ledger.
+checks the door, then applies the hire-cost migration, compares the old and new
+`ledger_record` on the same entries, and checks the rates, the snapshot and the undo. It never
+touches the real ledger.
