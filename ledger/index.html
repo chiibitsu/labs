@@ -389,7 +389,6 @@ function render() {
     ["", "your time", fmt(sum(daySes, "you_minutes")), daySes.length + (daySes.length === 1 ? " session" : " sessions")],
     ["", "human-equivalent", fmt(sum(estimated, "human_minutes")), "what it would have taken by hand"],
     ["", "AI time", fmt(sum(daySes, "ai_minutes")), "working, start to finish"],
-    ["", "AI cost", usd(sum(daySes, "cost_usd")), tok(daySes.reduce((a, s) => a + tokens(s), 0)) + " tokens · this week " + usd(sum(weekSes, "cost_usd"))],
     ...costStats(daySes, day, day),
   ].map((s) => '<div class="stat ' + s[0] + '"><span>' + s[1] + "</span><b>" + s[2] + "</b><small>" + esc(s[3]) + (s[4] ? ' <button class="btn link rates" data-rates="1">rates</button>' : "") + "</small></div>").join("");
 
@@ -493,7 +492,6 @@ function renderAll() {
     ["", "human-equivalent", fmt(human), "by hand"],
     ["", "your time", fmt(you), "on those sessions"],
     ["", "leverage", mult ? mult.toFixed(1) + "×" : "—", "human-equivalent ÷ your time"],
-    ["", "AI cost", usd(sum(rows, "cost_usd")), tok(rows.reduce((a, r) => a + tokens(r), 0)) + " tokens, all sessions"],
     ["", "cost per saved hour", perHour !== null ? usd(perHour) : "—", "API-equivalent $ ÷ hours saved"],
     ...costStats(rows, rows.length ? new Date(Math.min(...rows.map((r) => new Date(r.started_at || r.created_at).getTime()))) : new Date(), new Date()),
   ].map((s) => '<div class="stat ' + s[0] + '"><span>' + s[1] + "</span><b>" + s[2] + "</b><small>" + esc(s[3]) + (s[4] ? ' <button class="btn link rates" data-rates="1">rates</button>' : "") + "</small></div>").join("");
