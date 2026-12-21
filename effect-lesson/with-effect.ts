@@ -1,49 +1,54 @@
+// The same button, written with Effect.
 import { Data, Effect } from "effect";
-import { type Application, inputs, missingFields } from "./shared";
+import { type Entry, type FakeSupabase, fakeSupabase, inputs } from "./fakes";
 
-// Two named kinds of failure. Each carries its own message.
-class Incomplete extends Data.TaggedError("Incomplete")<{ message: string }> {}
-class CalendarDown extends Data.TaggedError("CalendarDown")<{ message: string }> {}
+// Three named kinds of failure. Each carries its own message.
+class NotValid extends Data.TaggedError("NotValid")<{ message: string }> {}
+class SaveFailed extends Data.TaggedError("SaveFailed")<{ message: string }> {}
+class ReloadFailed extends Data.TaggedError("ReloadFailed")<{ message: string }> {}
 
-const validate = (app: Application) =>
+const readJson = (pasted: string): { entry?: Entry; problem?: string } => {
+  try { return { entry: JSON.parse(pasted) }; } catch (err: any) { return { problem: err.message }; }
+};
+
+const parse = (pasted: string) =>
   Effect.gen(function* () {
-    console.log("  step: validate");
-    const missing = missingFields(app);
-    if (missing.length > 0) {
-      return yield* Effect.fail(new Incomplete({ message: `Application incomplete. Missing: ${missing.join(", ")}` }));
+    console.log("  step: parse");
+    const { entry, problem } = readJson(pasted);
+    if (!entry) {
+      return yield* Effect.fail(new NotValid({ message: `That isn't valid JSON: ${problem}` }));
     }
-    return "Application complete";
+    if (!entry.source) entry.source = "chatgpt";
+    return entry;
   });
 
-const save = (app: Application) =>
-  Effect.sync(() => {
-    console.log("  step: save");
-    return `saved ${app.name}`;
-  });
-
-const loadCalendar = (calendarUp: boolean) =>
+const save = (entry: Entry, sb: FakeSupabase) =>
   Effect.gen(function* () {
-    console.log("  step: load calendar");
-    if (!calendarUp) {
-      return yield* Effect.fail(new CalendarDown({ message: "Calendar unavailable" }));
-    }
-    return "Tue 10:00";
+    const { error } = yield* Effect.promise(() => sb.rpc("ledger_add", { p_entry: entry }));
+    if (error) return yield* Effect.fail(new SaveFailed({ message: error.message }));
   });
 
-const flow = (app: Application, calendarUp: boolean) =>
+const reload = (sb: FakeSupabase) =>
   Effect.gen(function* () {
-    yield* validate(app);
-    yield* save(app);
-    const slot = yield* loadCalendar(calendarUp);
-    return `SAVED and BOOKED for ${slot}`;
+    const { error } = yield* Effect.promise(() => sb.loadRows());
+    if (error) return yield* Effect.fail(new ReloadFailed({ message: error.message }));
+  });
+
+const pasteSave = (pasted: string, sb: FakeSupabase) =>
+  Effect.gen(function* () {
+    const entry = yield* parse(pasted);
+    yield* save(entry, sb);
+    yield* reload(sb);
+    return "Entry saved.";
   }).pipe(
     Effect.catchTags({
-      Incomplete: (failure) => Effect.succeed(`NOT SAVED. ${failure.message}`),
-      CalendarDown: (failure) => Effect.succeed(`SAVED. ${failure.message}: retry booking`),
+      NotValid: (failure) => Effect.succeed(`NOT SAVED. ${failure.message}`),
+      SaveFailed: (failure) => Effect.succeed(`NOT SAVED. Something went wrong: ${failure.message}`),
+      ReloadFailed: (failure) => Effect.succeed(`Entry SAVED. The page could not refresh (${failure.message}): reload it, do not paste again`),
     }),
   );
 
-for (const { label, app, calendarUp } of inputs) {
+for (const { label, pasted, reloadWorks } of inputs) {
   console.log(label);
-  console.log(`  result: ${Effect.runSync(flow(app, calendarUp))}`);
+  console.log(`  screen: ${await Effect.runPromise(pasteSave(pasted, fakeSupabase(reloadWorks)))}`);
 }
